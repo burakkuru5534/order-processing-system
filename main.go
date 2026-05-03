@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"time"
 
-	"github.com/burakkuru5534/order-processing-system/domain"
+	"github.com/gorilla/mux"
+
+	"github.com/burakkuru5534/order-processing-system/api/handler"
 	"github.com/burakkuru5534/order-processing-system/service"
 	"github.com/burakkuru5534/order-processing-system/store"
 	"github.com/burakkuru5534/order-processing-system/worker"
@@ -13,70 +16,45 @@ import (
 
 func main() {
 
-	// =========================
-	// 1. CONTEXT (shutdown control)
-	// =========================
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	// store
 	orderStore := store.NewOrderStore()
 
+	// service
 	orderService := service.NewOrderService(orderStore)
 
-	// =========================
-	// 4. WORKER POOL
-	// =========================
-	pool := worker.NewWorkerPool(
-		3,  // worker count
-		10, // queue buffer size
-		orderService,
-	)
-
-	// start workers
+	// worker pool
+	pool := worker.NewWorkerPool(3, 10, orderService)
 	pool.Start(ctx)
 
-	// =========================
-	// 5. SIMULATE API TRAFFIC
-	// =========================
+	// handler (API layer)
+	orderHandler := handler.NewOrderHandler(pool, orderService)
+
+	// router
+	r := mux.NewRouter()
+
+	r.HandleFunc("/orders", orderHandler.CreateOrder).Methods("POST")
+	r.HandleFunc("/orders", orderHandler.GetOrders).Methods("GET")
+
+	// server
+	server := &http.Server{
+		Addr:    ":8080",
+		Handler: r,
+	}
+
+	fmt.Println("server started on :8080")
+
 	go func() {
-
-		for i := 1; i <= 10; i++ {
-
-			order := domain.Order{
-				ID:        i,
-				ProductID: i * 100,
-				Quantity:  i,
-				Status:    domain.OrderPending,
-			}
-
-			fmt.Println("submitted order:", order.ID)
-
-			pool.Submit(order)
-
-			time.Sleep(200 * time.Millisecond)
+		if err := server.ListenAndServe(); err != nil {
+			fmt.Println("server error:", err)
 		}
 	}()
 
-	// =========================
-	// 6. RUN SYSTEM
-	// =========================
-	time.Sleep(3 * time.Second)
-
-	// =========================
-	// 7. GRACEFUL SHUTDOWN
-	// =========================
-	fmt.Println("shutting down system...")
+	// graceful shutdown demo
+	time.Sleep(60 * time.Second)
 	cancel()
-
 	pool.Stop()
-
-	// =========================
-	// 8. FINAL OUTPUT
-	// =========================
-	fmt.Println("final orders in store:")
-	orders := orderService.GetOrders()
-
-	for _, o := range orders {
-		fmt.Printf("OrderID=%d Status=%s Qty=%d\n", o.ID, o.Status, o.Quantity)
-	}
+	server.Shutdown(context.Background())
 }
