@@ -19,14 +19,8 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// =========================
-	// 2. STORE (in-memory DB)
-	// =========================
 	orderStore := store.NewOrderStore()
 
-	// =========================
-	// 3. SERVICE (business layer)
-	// =========================
 	orderService := service.NewOrderService(orderStore)
 
 	// =========================
